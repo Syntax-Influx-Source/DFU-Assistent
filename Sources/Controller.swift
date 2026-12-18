@@ -31,6 +31,8 @@ struct Event: Identifiable {
   @Published var showEvents = false
   @Published var showHelp = false
   @Published var practice = false
+  @Published private(set) var inspecting = false
+  private var lastUSB: [Phone] = []
   private var target: Phone?
   private var attempt: Attempt?
   private var link: Mobile.Recovery?
@@ -45,7 +47,15 @@ struct Event: Identifiable {
   weak var window: NSWindow?
 
   var phone: Phone? { devices.count == 1 ? devices.first : nil }
-  var mode: Mode? { phone?.supported == true ? phone?.mode : nil }
+  var mode: Mode? {
+    guard let phone, phone.supported else { return nil }
+    // A replacement phone in DFU must not look like a successful attempt.
+    if phone.mode == .dfu && message?.key == .changed { return nil }
+    return phone.mode
+  }
+  var topVolumeButtons: Bool {
+    (target ?? phone)?.model?.hasTopVolumeButtons == true
+  }
   var busy: Bool { stage != .monitoring }
   var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -77,7 +87,9 @@ struct Event: Identifiable {
 
   private func checkUSB() {
     let new = Phone.connected()
-    guard new != devices else { return }
+    guard new != lastUSB else { return }
+    lastUSB = new
+    inspecting = false
     devices = new
     if !busy && (phone != nil || devices.count > 1) { message = nil }
     if let p = phone {
@@ -85,9 +97,47 @@ struct Event: Identifiable {
       let mode = p.mode
       let productCode = p.productCode
       log("\(name ?? t(.device)) · \(mode.title) · \(productCode)")
+      if p.canInspect && !practice { inspect() }
     } else {
       let key: TextKey = new.isEmpty ? .lost : .foundSeveral
       log(t(key))
+    }
+  }
+
+  // Resolve normal-mode devices off the UI thread on attachment.
+  // Do not enable a restart until the USB and MobileDevice identities agree.
+  func inspect() { inspect(retry: true) }
+
+  private func inspect(retry: Bool) {
+    guard !inspecting, let raw = phone, raw.canInspect, !raw.supported else { return }
+    inspecting = true
+    if !busy { message = nil }
+    queue.async { [weak self] in
+      let result = Result { try Mobile.inspect(raw) }
+      DispatchQueue.main.async {
+        guard let self, self.devices == [raw] else { return }
+        // The USB service can appear before MobileDevice is ready.
+        if retry, case .failure(let error) = result,
+          [.trust, .checkFinder].contains(LinkError.notice(for: error).key) {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.devices == [raw] else { return }
+            self.inspecting = false
+            self.inspect(retry: false)
+          }
+          return
+        }
+        self.inspecting = false
+        switch result {
+        case .success(let info):
+          self.devices = [info.phone]
+          let name = info.phone.name
+          self.log("\(name) · \(t(.ios))")
+        case .failure(let error):
+          let notice = LinkError.notice(for: error)
+          if self.busy { self.finish(notice) }
+          else { self.message = notice }
+        }
+      }
     }
   }
 
@@ -108,6 +158,7 @@ struct Event: Identifiable {
     attempt = nil
     link = nil
     previous = nil
+    let wasPreview = practice
     practice = false
     stage = .monitoring
     message = note
@@ -115,6 +166,7 @@ struct Event: Identifiable {
     if let activity { ProcessInfo.processInfo.endActivity(activity) }
     activity = nil
     if let note { log(note.text) }
+    if wasPreview { inspect() }
   }
 
   func stop() {
@@ -174,10 +226,11 @@ struct Event: Identifiable {
   }
 
   func rehearse() {
-    guard !busy, mode != .dfu,
+    let demo = phone?.model ?? IPhoneModel.all[0]
+    guard !busy, !inspecting, mode != .dfu,
       let sample = Phone(
         entry: 0, vendor: 0x05ac, pid: 0x1281, name: "",
-        serial: "CPID:8101 BDID:0C ECID:1")
+        serial: String(format: "CPID:%llX BDID:%llX ECID:1", demo.chip, demo.board))
     else { return }
     start(sample, .preparing)
     practice = true
@@ -221,7 +274,23 @@ struct Event: Identifiable {
     }
     guard let t = target else { return }
     if !practice {
-      if devices.count > 1 || (phone != nil && phone?.ecid != t.ecid) {
+      if inspecting {
+        if stage == .returning {
+          if time > deadline { finish(Notice(.noBoot)) }
+          return
+        }
+        if case .guiding = stage, attempt?.started == true {
+          // Tell the user to release the buttons immediately, even if the
+          // returning phone has a legacy UDID and still needs verification.
+          if stage != .guiding(.verifying) {
+            stage = .guiding(.verifying)
+            play("Pop")
+          }
+          if time > deadline { finish(Notice(.noDFU)) }
+          return
+        }
+      }
+      if devices.count > 1 || phone?.sameDevice(as: t) == false {
         finish(LinkError.changed.notice)
         return
       }

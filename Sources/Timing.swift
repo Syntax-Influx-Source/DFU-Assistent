@@ -27,7 +27,7 @@ struct Attempt {
       return Signal(step: .interrupted)
     }
     if let p = phones.first {
-      guard p.ecid == initial.ecid, p.supported else { return Signal(step: .interrupted) }
+      guard p.sameDevice(as: initial) else { return Signal(step: .interrupted) }
       if p.mode == .dfu { return Signal(step: .done) }
       if p != initial || detached { return Signal(step: .failed) }
     } else {

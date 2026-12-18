@@ -7,6 +7,7 @@ struct Diagram: View {
   let fraction: Double
   let demo: Bool
   let language: Language
+  let topVolumeButtons: Bool
   private let mint = Color(red: 0.35, green: 0.97, blue: 0.8)
   private let ice = Color(red: 0.74, green: 0.84, blue: 1)
   private var both: Bool { stage == .guiding(.both) }
@@ -55,9 +56,15 @@ struct Diagram: View {
       )
       .frame(width: 70, height: 10).offset(y: -126)
       Capsule().fill(.white.opacity(0.66)).frame(width: 43, height: 3).offset(y: 121)
-      Capsule().fill(ice.opacity(0.7)).frame(width: 3, height: 12).offset(x: -71, y: -84)
-      Capsule().fill(ice.opacity(0.7)).frame(width: 3, height: 23).offset(x: -71, y: -54)
-      key(left: true, active: both || lower)
+      if topVolumeButtons {
+        Capsule().fill(ice.opacity(0.7)).frame(width: 23, height: 3).offset(x: 24, y: -138)
+        key(left: true, active: both || lower)
+          .rotationEffect(.degrees(90)).offset(x: -46, y: -67)
+      } else {
+        Capsule().fill(ice.opacity(0.7)).frame(width: 3, height: 12).offset(x: -71, y: -84)
+        Capsule().fill(ice.opacity(0.7)).frame(width: 3, height: 23).offset(x: -71, y: -54)
+        key(left: true, active: both || lower)
+      }
       key(left: false, active: both)
       if count {
         ZStack {
@@ -99,7 +106,7 @@ struct Diagram: View {
             .padding(.vertical, 4)
             .background(.white.opacity(0.15), in: Capsule())
           Spacer()
-        }.padding(.top, 11)
+        }.padding(.top, 11).offset(x: topVolumeButtons ? 61 : 0)
       }
     }
     .foregroundStyle(.white)
@@ -109,6 +116,7 @@ struct Diagram: View {
   }
 
   private func key(left: Bool, active: Bool) -> some View {
+    let top = left && topVolumeButtons
     let color = active ? mint : ice.opacity(showKeys ? 0.85 : 0.6)
     return ZStack {
       Capsule().fill(color).frame(width: active ? 6 : 3.5, height: left ? 23 : 36)
@@ -119,8 +127,9 @@ struct Diagram: View {
           Circle().fill(active ? mint : Color(red: 0.1, green: 0.19, blue: 0.29))
           Circle().stroke(color, lineWidth: 1.5)
           Image(systemName: left ? "minus" : (lower ? "arrow.right" : "power"))
+            .rotationEffect(.degrees(top ? -90 : 0))
             .font(.system(size: 16, weight: .bold)).foregroundStyle(active ? Color.black : ice)
-        }.frame(width: 32, height: 32).offset(x: left ? -37 : 37)
+        }.frame(width: 32, height: 32).offset(x: left ? (top ? -27 : -37) : 37)
       }
     }.offset(x: left ? -71 : 71, y: left ? -22 : -37)
   }

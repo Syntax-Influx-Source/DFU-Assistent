@@ -79,9 +79,9 @@ if CommandLine.arguments.contains("--controle") || CommandLine.arguments.contain
     print("\(t(.usbCount)) · \(devices.count)")
     if devices.count == 1, let p = devices.first {
       print("\(p.name) · \(p.mode.title) · \(p.productCode)")
-      if p.mode == .ios && p.supported {
+      if p.canInspect {
         let info = try Mobile.inspect(p)
-        print("\(info.model) · \(t(.paired)) · \(info.paired ? t(.yes) : t(.no))")
+        print("\(info.phone.name) · \(t(.paired)) · \(info.paired ? t(.yes) : t(.no))")
       }
     }
     exit(0)

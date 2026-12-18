@@ -17,7 +17,7 @@ flags=(-swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$out
 mkdir -p "$out/ModuleCache"
 
 echo '1/3  Checking USB detection, timing and translations...'
-swiftc "${flags[@]}" Sources/{Localization,USB,Timing}.swift Tests/main.swift -o "$tmp/Tests"
+swiftc "${flags[@]}" Sources/{Localization,IPhoneModel,USB,Timing}.swift Tests/main.swift -o "$tmp/Tests"
 "$tmp/Tests" "$PWD/Resources"
 if [[ "${1:-}" == "--test" ]]; then exit 0; fi
 

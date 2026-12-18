@@ -19,7 +19,8 @@ struct Panel: View {
   private var accent: Color { colors == .dark ? .mint : Color(red: 0.01, green: 0.4, blue: 0.38) }
   private var status: String {
     if app.devices.count > 1 { return t(.multiple) }
-    if let p = app.phone { return p.supported ? p.mode.title : t(.unknown) }
+    if app.inspecting { return t(.checking) }
+    if app.phone != nil { return app.mode?.title ?? t(.unknown) }
     return app.busy && !app.practice ? t(.waiting) : t(.disconnected)
   }
   private var statusColor: Color {
@@ -35,7 +36,7 @@ struct Panel: View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
         Image(systemName: "iphone").font(.system(size: 20, weight: .medium))
-        Text(app.phone?.name ?? "iPhone 12").font(.system(size: 17, weight: .semibold))
+        Text(app.phone?.name ?? "iPhone").font(.system(size: 17, weight: .semibold))
         if let p = app.phone {
           Text("USB  ·  \(p.productCode)").font(.system(.caption, design: .monospaced))
             .foregroundStyle(.secondary)
@@ -51,7 +52,7 @@ struct Panel: View {
       HStack(alignment: .center, spacing: 34) {
         Diagram(
           stage: app.stage, mode: app.mode, seconds: app.seconds, fraction: app.fraction,
-          demo: app.practice, language: app.language)
+          demo: app.practice, language: app.language, topVolumeButtons: app.topVolumeButtons)
         VStack(alignment: .leading, spacing: 14) {
           if app.stage == .monitoring { idle } else { running }
         }.frame(width: 420, height: 399, alignment: .leading)
@@ -80,7 +81,7 @@ struct Panel: View {
           Label(app.language.name, systemImage: "globe")
         }.menuStyle(.borderlessButton).fixedSize().help(t(.language))
         Spacer()
-        if !app.busy && app.mode != .dfu {
+        if !app.busy && !app.inspecting && app.mode != .dfu {
           Button(action: app.rehearse) { Label(t(.preview), systemImage: "play.circle") }
             .help(t(.previewTip))
         }
@@ -164,6 +165,9 @@ struct Panel: View {
     case nil:
       if app.devices.count > 1 {
         heading(t(.check), t(.multiple), t(.multipleBody))
+      } else if app.inspecting {
+        heading(t(.check), t(.checking), t(.stayConnected))
+        ProgressView().controlSize(.small)
       } else if app.phone != nil {
         heading(t(.check), t(.checkDevice), t(.checkDeviceBody))
       } else {
@@ -171,6 +175,9 @@ struct Panel: View {
         row("cable.connector", t(.cable))
       }
       note
+      if !app.inspecting && app.phone?.canInspect == true && app.message?.key != .unsupported {
+        action(t(.retryCheck), "arrow.clockwise", app.inspect)
+      }
     }
   }
 
@@ -188,7 +195,7 @@ struct Panel: View {
       let prefix = app.practice ? t(.watch) : t(.stepTwo)
       switch step {
       case .ready where app.practice: heading(prefix, t(.watchTitle), t(.watchBody))
-      case .ready: heading(prefix, t(.handsOff), t(.position))
+      case .ready: heading(prefix, t(.handsOff), t(app.topVolumeButtons ? .positionTop : .position))
       case .both: heading(prefix, t(.holdBoth), t(.holdBothBody))
       case .lower: heading(prefix, t(.releaseSide), t(.releaseSideBody))
       default: heading(t(.check), t(.releaseAll), t(.checkingMode))

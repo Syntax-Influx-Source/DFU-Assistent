@@ -74,6 +74,7 @@ enum TextKey: String, CaseIterable {
   case countdown, normalRestart, verified, successTitle, successBody, dfuCode
   case eraseWarning, exitQuestion, check, multipleBody, checkDevice, checkDeviceBody
   case connectTitle, connectBody, cable, waitingTitle, waitingBody, finderCancel
+  case unsupported, retryCheck, positionTop
   case starting, checking, stayConnected, demo, watch, watchTitle
   case watchBody, handsOff, position, holdBoth, holdBothBody, releaseSide
   case releaseSideBody, releaseAll, checkingMode, demoOnly, sos, stopPreview

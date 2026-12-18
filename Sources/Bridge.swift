@@ -49,7 +49,7 @@ enum Mobile {
   }
 
   struct Info {
-    let model: String
+    let phone: Phone
     let paired: Bool
   }
   static func inspect(_ phone: Phone) throws -> Info { try normal(phone, request: nil) }
@@ -58,8 +58,7 @@ enum Mobile {
   }
 
   private static func normal(_ phone: Phone, request: Request?) throws -> Info {
-    guard phone.supported, phone.mode == .ios, let ecid = phone.ecid,
-      Phone.connected() == [phone]
+    guard phone.canInspect, let udid = phone.udid, phone.stillAttached(to: Phone.connected())
     else { throw LinkError.changed }
     try checkSupport()
     let devices = try symbol("AMDCreateDeviceList", List.self)
@@ -77,18 +76,22 @@ enum Mobile {
       guard let ref = CFArrayGetValueAtIndex(list, i), interface(ref) == 1,
         let id = identifier(ref)?.takeRetainedValue() as String?
       else { continue }
-      let udid = id.replacingOccurrences(of: "-", with: "")
-      guard udid.count == 24, udid.hasPrefix("00008101"), UInt64(udid.suffix(16), radix: 16) == ecid
-      else { continue }
+      guard Phone.normalizedUDID(id) == udid else { continue }
       let r = connect(ref)
       guard r == 0 else { throw LinkError(.checkFinder, r) }
       defer { _ = disconnect(ref) }
-      guard let type = value(ref, nil, "ProductType" as CFString)?.takeRetainedValue() as? String,
-        let board = Phone.types[type], let model = Phone.models[board]
+      guard let type = value(ref, nil, "ProductType" as CFString)?.takeRetainedValue() as? String
       else { throw unavailable }
-      let info = Info(model: model, paired: paired(ref) != 0)
+      guard IPhoneModel.find(product: type) != nil else { throw LinkError(.unsupported) }
+      let chipID = value(ref, nil, "UniqueChipID" as CFString)?.takeRetainedValue() as? NSNumber
+      if udid.count == 40 && chipID == nil { throw unavailable }
+      guard let resolved = phone.identified(product: type, uniqueChipID: chipID?.uint64Value),
+        phone.stillAttached(to: Phone.connected())
+      else { throw LinkError.changed }
+      let info = Info(phone: resolved, paired: paired(ref) != 0)
       if let request {
-        guard Phone.connected() == [phone] else { throw LinkError.changed }
+        guard phone.sameDevice(as: resolved), phone.stillAttached(to: Phone.connected())
+        else { throw LinkError.changed }
         try request.validate()
         let status = recovery(ref)
         if status != 0 { throw LinkError(.refused, status) }
